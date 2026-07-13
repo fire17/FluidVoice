@@ -206,6 +206,7 @@ struct FluidIconAdvanced: View {
 }
 
 // Preview for development
+#if ENABLE_PREVIEWS
 #Preview("Fluid Icon Variants") {
     VStack(spacing: 20) {
         Text("Standard Geometric F")
@@ -244,3 +245,4 @@ struct FluidIconAdvanced: View {
     .padding()
     .background(Color.gray.opacity(0.1))
 }
+#endif

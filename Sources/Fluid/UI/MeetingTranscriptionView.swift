@@ -389,8 +389,10 @@ struct TranscriptionDocument: FileDocument {
 
 // MARK: - Preview
 
+#if ENABLE_PREVIEWS
 #Preview {
     MeetingTranscriptionView(asrService: ASRService())
         .frame(width: 700, height: 800)
 }
+#endif
 

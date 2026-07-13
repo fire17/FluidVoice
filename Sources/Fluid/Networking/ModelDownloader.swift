@@ -366,15 +366,16 @@ extension HuggingFaceModelDownloader
 
         print("[ModelDL] Creating AsrModels (unified v3)")
         
-        // Use the encoder as melEncoder (works with both old and new models)
-        // When using new model structure (Preprocessor + Encoder), encoder is separate
-        // When using old structure (MelEncoder), encoder IS the melEncoder
+        // FluidAudio 0.7.4 split the frontend: preprocessor + encoder replace melEncoder.
+        // Legacy MelEncoder layouts load it as both (v2); split layouts are v3.
         return AsrModels(
-            melEncoder: encoder,
+            encoder: encoder,
+            preprocessor: preprocessor,
             decoder: decoder,
             joint: joint,
             configuration: config,
-            vocabulary: vocabulary
+            vocabulary: vocabulary,
+            version: hasNewStructure ? .v3 : .v2
         )
     }
 }
