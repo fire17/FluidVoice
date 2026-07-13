@@ -28,7 +28,15 @@ sed -e 's/\$(PRODUCT_NAME)/FluidVoice/g' \
   /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable FluidVoice" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :CFBundlePackageType string APPL" "$APP/Contents/Info.plist" 2>/dev/null || true
 
-codesign --force --deep -s - "$APP"
+# Stable identity keeps the TCC accessibility/mic grants across rebuilds
+# (ad-hoc signing changes the code hash every build and macOS drops them).
+SIGN_ID="FluidVoice Dev Signing"
+if security find-identity -p codesigning -v | grep -q "$SIGN_ID"; then
+  codesign --force --deep -s "$SIGN_ID" "$APP"
+else
+  echo "warn: '$SIGN_ID' identity not found, ad-hoc signing (permissions will need re-granting)"
+  codesign --force --deep -s - "$APP"
+fi
 
 echo "==> installing to /Applications (replacing existing)"
 pkill -x FluidVoice 2>/dev/null || true

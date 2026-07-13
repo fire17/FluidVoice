@@ -14,9 +14,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var updater: AppUpdater?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Initialize AppUpdater for automatic updates
-        // Repository: https://github.com/altic-dev/Fluid-oss
-        updater = AppUpdater(owner: "altic-dev", repo: "Fluid-oss")
+        // Single-instance guard: a second copy fights the first over the event tap
+        // and the mic. Activate the existing one and bail.
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "com.FluidApp.app")
+        if running.contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+            DebugLogger.shared.warning("Another FluidVoice instance is already running — activating it and quitting this one", source: "AppDelegate")
+            running.first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier })?
+                .activate(options: [.activateIgnoringOtherApps])
+            NSApp.terminate(nil)
+            return
+        }
+
+        // Fork build (github.com/fire17/FluidVoice, macos14 branch): upstream's
+        // auto-updater would replace us with a macOS 15-only binary that crashes
+        // on this OS — keep it off.
+        // updater = AppUpdater(owner: "altic-dev", repo: "Fluid-oss")
 
         // Request accessibility permissions for global hotkey monitoring
         requestAccessibilityPermissions()

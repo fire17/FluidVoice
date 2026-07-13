@@ -45,30 +45,32 @@ final class GlobalHotkeyManager: NSObject
         self.stopAndProcessCallback = callback
     }
 
-    private func setupGlobalHotkeyWithRetry() {
-        for attempt in 1...maxRetryAttempts {
-            DebugLogger.shared.debug("Setup attempt \(attempt)/\(maxRetryAttempts)", source: "GlobalHotkeyManager")
-            
-            if setupGlobalHotkey() {
-                isInitialized = true
-                DebugLogger.shared.info("Successfully initialized on attempt \(attempt)", source: "GlobalHotkeyManager")
-                startHealthCheckTimer()
-                return
-            }
-            
-            if attempt < maxRetryAttempts {
-                DebugLogger.shared.warning("Attempt \(attempt) failed, retrying in \(retryDelay) seconds...", source: "GlobalHotkeyManager")
-                Task {
-                    try? await Task.sleep(nanoseconds: UInt64(retryDelay * 1_000_000_000))
-                    await MainActor.run {
-                        self.setupGlobalHotkeyWithRetry()
-                    }
-                }
-                return
+    private func setupGlobalHotkeyWithRetry(attempt: Int = 1) {
+        DebugLogger.shared.debug("Setup attempt \(attempt)/\(maxRetryAttempts)", source: "GlobalHotkeyManager")
+
+        if setupGlobalHotkey() {
+            isInitialized = true
+            DebugLogger.shared.info("Successfully initialized on attempt \(attempt)", source: "GlobalHotkeyManager")
+            startHealthCheckTimer()
+            return
+        }
+
+        guard attempt < maxRetryAttempts else {
+            DebugLogger.shared.error("Failed to initialize after \(maxRetryAttempts) attempts — falling back to slow health-check retries (accessibility granted? System Settings > Privacy & Security > Accessibility)", source: "GlobalHotkeyManager")
+            startHealthCheckTimer()
+            return
+        }
+
+        // Exponential backoff: 0.5s, 1s, 2s, 4s — the old code re-entered with a
+        // fresh counter and spun forever at 0.5s.
+        let delay = retryDelay * pow(2.0, Double(attempt - 1))
+        DebugLogger.shared.warning("Attempt \(attempt) failed, retrying in \(delay) seconds...", source: "GlobalHotkeyManager")
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            await MainActor.run {
+                self.setupGlobalHotkeyWithRetry(attempt: attempt + 1)
             }
         }
-        
-        DebugLogger.shared.error("Failed to initialize after \(maxRetryAttempts) attempts", source: "GlobalHotkeyManager")
     }
     
     @discardableResult
@@ -147,6 +149,17 @@ final class GlobalHotkeyManager: NSObject
 
     private func handleKeyEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>?
     {
+        // macOS disables the tap when the process stalls (e.g. first-run ANE model
+        // compile) or on user input protection; without re-enabling here the hotkey
+        // stays dead for good.
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            DebugLogger.shared.warning("Event tap disabled by system (\(type == .tapDisabledByTimeout ? "timeout" : "user input")), re-enabling", source: "GlobalHotkeyManager")
+            if let tap = eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return nil
+        }
+
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
 
@@ -350,11 +363,10 @@ final class GlobalHotkeyManager: NSObject
                         }
                         
                         if self.setupGlobalHotkey() {
-                            if UserDefaults.standard.bool(forKey: "enableDebugLogs") {
-                                print("[GlobalHotkeyManager] Health check recovery successful")
-                            }
+                            self.isInitialized = true
+                            DebugLogger.shared.info("Health check recovery successful", source: "GlobalHotkeyManager")
                         } else {
-                            print("[GlobalHotkeyManager] Health check recovery failed")
+                            DebugLogger.shared.warning("Health check recovery failed, will retry next cycle", source: "GlobalHotkeyManager")
                             self.isInitialized = false
                         }
                     }
